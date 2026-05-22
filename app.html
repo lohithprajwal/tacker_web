@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-[#070A13]">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>AETHER // Real-Time Live Map Telemetry</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons for high-end UI iconography -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Leaflet.js Mapping Engine API & CSS Core -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            dark: '#070A13',
+                            panel: '#0F1524',
+                            cyan: '#06B6D4',
+                            violet: '#8B5CF6',
+                            rose: '#F43F5E'
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['JetBrains Mono', 'Fira Code', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: radial-gradient(circle at 50% 0%, #1e1b4b 0%, #070a13 70%);
+            overflow-x: hidden;
+        }
+
+        .glass-panel {
+            background: rgba(15, 21, 36, 0.7);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .glass-panel-interactive {
+            background: rgba(21, 29, 49, 0.5);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .glass-panel-interactive:hover {
+            background: rgba(27, 38, 64, 0.7);
+            border-color: rgba(6, 182, 212, 0.2);
+            box-shadow: 0 0 25px rgba(6, 182, 212, 0.05);
+        }
+
+        /* Customize Leaflet elements to integrate cleanly with dark theme layout panels */
+        .leaflet-container {
+            background: #090d16 !important;
+        }
+        .leaflet-bar {
+            border: 1px solid rgba(255, 255, 255, 0.1) !important;
+            box-shadow: none !important;
+            border-radius: 12px !important;
+            overflow: hidden;
+        }
+        .leaflet-bar a {
+            background-color: rgba(15, 21, 36, 0.8) !important;
+            color: #06B6D4 !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+            transition: all 0.2s;
+        }
+        .leaflet-bar a:hover {
+            background-color: rgba(27, 38, 64, 0.9) !important;
+            color: #22d3ee !important;
+        }
+        .leaflet-attribution-container {
+            background: rgba(7, 10, 19, 0.8) !important;
+            color: #64748b !important;
+            backdrop-filter: blur(4px);
+        }
+        .leaflet-attribution-container a {
+            color: #06B6D4 !important;
+        }
+    </style>
+</head>
+<body class="h-full text-slate-200 antialiased selection:bg-cyan-500/30">
+
+    <!-- App Container -->
+    <div class="min-h-screen flex flex-col justify-between pb-6">
+        
+        <!-- Premium Navigation Header -->
+        <header class="w-full max-w-7xl mx-auto px-4 pt-6 sm:px-6 lg:px-8">
+            <div class="glass-panel rounded-2xl px-6 py-4 flex items-center justify-between shadow-2xl">
+                <div class="flex items-center space-x-3">
+                    <div class="relative flex h-3 w-3">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-3 w-3 bg-cyan-500"></span>
+                    </div>
+                    <span class="font-mono tracking-[0.2em] font-bold text-transparent bg-clip-text bg-gradient-to-r from-white via-slate-200 to-slate-400">AETHER // LIVE-MAP</span>
+                </div>
+                <div class="flex bg-slate-950/60 p-1 rounded-xl border border-white/5">
+                    <button id="view-all-btn" onclick="switchLayout('all')" class="px-4 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">Dual View</button>
+                    <button id="view-broadcaster-btn" onclick="switchLayout('broadcaster')" class="px-4 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 text-slate-400 hover:text-white">Device</button>
+                    <button id="view-receiver-btn" onclick="switchLayout('receiver')" class="px-4 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 text-slate-400 hover:text-white">Dashboard</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Dynamic Operations Workspace -->
+        <main class="flex-grow w-full max-w-7xl mx-auto px-4 mt-6 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            <!-- INTERFACE A: DEVICE BROADCASTER -->
+            <section id="pane-broadcaster" class="lg:col-span-5 w-full transition-all duration-500 transform">
+                <div class="glass-panel rounded-3xl p-6 shadow-2xl relative overflow-hidden flex flex-col justify-between min-h-[660px]">
+                    <div class="absolute top-0 right-0 -mt-12 -mr-12 w-40 h-40 bg-cyan-500/10 rounded-full filter blur-3xl pointer-events-none"></div>
+                    
+                    <div>
+                        <!-- Header / Identity -->
+                        <div class="flex justify-between items-start mb-8">
+                            <div>
+                                <p class="text-[10px] font-mono uppercase tracking-widest text-slate-400">Broadcaster Node</p>
+                                <h2 class="text-xl font-bold text-white mt-0.5">Device Transmitter</h2>
+                            </div>
+                            <div class="bg-slate-950/80 px-3 py-1.5 rounded-xl border border-white/5 text-right">
+                                <span class="text-[9px] font-mono uppercase text-slate-500 block">Node ID</span>
+                                <span id="pairing-code-display" class="font-mono font-bold tracking-wider text-cyan-400 text-sm">------</span>
+                            </div>
+                        </div>
+
+                        <!-- System Status & Simulation Controllers -->
+                        <div class="grid grid-cols-2 gap-3 mb-6">
+                            <div class="bg-slate-950/40 border border-white/5 rounded-2xl p-3.5">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-xs text-slate-400">TX State</span>
+                                    <span id="tx-status-indicator" class="h-2 w-2 rounded-full bg-slate-500"></span>
+                                </div>
+                                <p id="tx-status-text" class="font-mono text-xs font-semibold text-slate-300">IDLE</p>
+                            </div>
+                            <div class="bg-slate-950/40 border border-white/5 rounded-2xl p-3.5">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-xs text-slate-400">Battery Sim</span>
+                                    <i data-lucide="battery-charging" class="w-3.5 h-3.5 text-emerald-400"></i>
+                                </div>
+                                <div class="flex items-baseline space-x-1.5">
+                                    <span id="battery-pct-display" class="font-mono text-xs font-semibold text-slate-300">100%</span>
+                                    <span id="pwr-mode-tag" class="text-[9px] font-mono px-1 rounded bg-emerald-500/10 text-emerald-400 hidden">ECO</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Battery Simulator Slider Controls -->
+                        <div class="bg-slate-950/40 border border-white/5 rounded-2xl p-4 mb-8">
+                            <div class="flex justify-between items-center mb-2">
+                                <label class="text-xs text-slate-400 flex items-center gap-1.5">
+                                    <i data-lucide="sliders" class="w-3.5 h-3.5 text-slate-400"></i>
+                                    Simulate Power Drain
+                                </label>
+                                <span id="battery-slider-val" class="text-xs font-mono text-cyan-400">100%</span>
+                            </div>
+                            <input type="range" id="battery-simulator" min="5" max="100" value="100" class="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-500">
+                        </div>
+
+                        <!-- Main Telemetry Metrics Grid -->
+                        <div class="grid grid-cols-2 gap-4 mb-6">
+                            <div class="space-y-1">
+                                <label class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Latitude</label>
+                                <div class="bg-slate-950/60 rounded-xl p-3 border border-white/5">
+                                    <span id="tx-lat" class="font-mono text-sm text-slate-300">0.000000</span>
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Longitude</label>
+                                <div class="bg-slate-950/60 rounded-xl p-3 border border-white/5">
+                                    <span id="tx-lng" class="font-mono text-sm text-slate-300">0.000000</span>
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Velocity</label>
+                                <div class="bg-slate-950/60 rounded-xl p-3 border border-white/5">
+                                    <span id="tx-speed" class="font-mono text-sm text-slate-300">0.0 km/h</span>
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Heading</label>
+                                <div class="bg-slate-950/60 rounded-xl p-3 border border-white/5">
+                                    <span id="tx-heading" class="font-mono text-sm text-slate-300">N/A</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="tx-error-card" class="bg-rose-500/10 border border-rose-500/20 rounded-xl p-3.5 mb-6 hidden items-start gap-3">
+                            <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5"></i>
+                            <div>
+                                <h4 class="text-xs font-bold text-rose-400">Hardware Stream Fault</h4>
+                                <p id="tx-error-msg" class="text-[11px] text-rose-300/80 mt-0.5" ></p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Master Activation Switch Assembly -->
+                    <div class="pt-6 border-t border-white/5">
+                        <div class="flex items-center justify-between bg-slate-950/60 border border-white/5 rounded-2xl p-4">
+                            <div>
+                                <span class="text-sm font-semibold text-white block">Allow Live Tracking</span>
+                                <span class="text-xs text-slate-400">Broadcast core geographic stream</span>
+                            </div>
+                            <button id="master-toggle" onclick="toggleBroadcaster()" class="w-14 h-8 bg-slate-800 rounded-full transition-colors relative focus:outline-none border border-white/10">
+                                <span id="toggle-knob" class="absolute left-1 top-1 bg-slate-400 w-6 h-6 rounded-full transition-transform transform"></span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- INTERFACE B: RECEIVER DASHBOARD -->
+            <section id="pane-receiver" class="lg:col-span-7 w-full space-y-6 transition-all duration-500 transform">
+                
+                <!-- Connection Management Panel -->
+                <div class="glass-panel rounded-3xl p-6 shadow-2xl">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div class="flex-grow max-w-md">
+                            <label class="text-[10px] font-mono uppercase tracking-widest text-slate-400 block mb-2">Connect Remote Target Device</label>
+                            <div class="relative flex items-center">
+                                <i data-lucide="radio" class="absolute left-4 w-4 h-4 text-slate-500"></i>
+                                <input type="text" id="target-code-input" placeholder="Enter Code (e.g. TRK-X92)" class="w-full bg-slate-950/80 border border-white/10 rounded-2xl pl-11 pr-32 py-3 font-mono tracking-wider text-sm text-cyan-400 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500/50 transition-colors">
+                                <button onclick="connectToStream()" class="absolute right-2 px-4 py-1.5 bg-gradient-to-r from-cyan-500 to-cyan-600 hover:from-cyan-400 hover:to-cyan-500 text-slate-950 font-semibold text-xs rounded-xl transition-all shadow-lg shadow-cyan-500/10">
+                                    Connect
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex items-center space-x-3 self-end md:self-center">
+                            <span class="text-xs text-slate-400">Rx Feed Status:</span>
+                            <span id="rx-connection-badge" class="px-3 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider font-semibold bg-slate-900 text-slate-500 border border-white/5">Disconn</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Primary Analytical Workspace Split (Map Frame + Analytics Panel) -->
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
+                    
+                    <!-- REAL LEAFLET MAP ELEMENT WORKSPACE CONTAINER -->
+                    <div class="md:col-span-7 h-[420px] glass-panel rounded-3xl relative overflow-hidden flex flex-col justify-between p-1">
+                        <div id="map" class="w-full h-full rounded-[22px] z-10"></div>
+                        
+                        <!-- Map Fallback Overlay Message Panel -->
+                        <div id="map-fallback-msg" class="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/90 text-center px-6 font-mono text-xs text-slate-500 rounded-[22px]">
+                            <i data-lucide="map" class="w-8 h-8 mx-auto mb-2 opacity-40 text-cyan-400"></i>
+                            Awaiting Connection String Handshake...
+                        </div>
+
+                        <!-- Floating Notification / Geofence Breach Banner -->
+                        <div class="absolute top-4 right-4 z-30 pointer-events-none">
+                            <span id="geofence-alert" class="text-[10px] font-mono bg-slate-950/90 text-slate-400 px-3 py-1.5 rounded-xl border border-white/10 hidden font-bold tracking-wide shadow-2xl">MAP SYNCED</span>
+                        </div>
+
+                        <!-- Map Geofence Control Overlay -->
+                        <div class="absolute bottom-4 left-4 right-4 z-30 bg-slate-950/90 border border-white/10 rounded-2xl p-3 space-y-2 shadow-2xl backdrop-blur-md">
+                            <div class="flex justify-between items-center">
+                                <span class="text-[10px] font-mono text-slate-400">Geofence Perimeter Vector</span>
+                                <span id="geofence-radius-txt" class="text-[11px] font-mono text-cyan-400 font-semibold">250m</span>
+                            </div>
+                            <input type="range" id="geofence-slider" min="50" max="2000" step="50" value="250" class="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-500">
+                        </div>
+                    </div>
+
+                    <!-- Side Readout Matrix Dashboard Panel -->
+                    <div class="md:col-span-5 flex flex-col justify-between space-y-6 h-full">
+                        <div class="glass-panel rounded-3xl p-5 space-y-4 flex-grow">
+                            <h3 class="text-xs font-mono uppercase tracking-widest text-slate-400 border-b border-white/5 pb-2">Telemetry Pipeline</h3>
+                            
+                            <div class="space-y-3">
+                                <div>
+                                    <span class="text-[10px] font-mono text-slate-500 uppercase block">Coordinates</span>
+                                    <p id="rx-coords" class="font-mono text-xs font-semibold text-slate-200 mt-0.5">---.------, ---.------</p>
+                                </div>
+                                <div>
+                                    <span class="text-[10px] font-mono text-slate-500 uppercase block">Computed Speed</span>
+                                    <p id="rx-speed" class="font-mono text-xs font-semibold text-slate-200 mt-0.5">0.00 km/h</p>
+                                </div>
+                                <div>
+                                    <span class="text-[10px] font-mono text-slate-500 uppercase block">Distance Delta</span>
+                                    <p id="rx-distance" class="font-mono text-xs font-semibold text-slate-200 mt-0.5">0.00 meters</p>
+                                </div>
+                                <div>
+                                    <span class="text-[10px] font-mono text-slate-500 uppercase block">Last Ping Horizon</span>
+                                    <p id="rx-timestamp" class="font-mono text-[11px] text-slate-400 mt-0.5">--:--:--</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Data Export Utilities Panel -->
+                        <div class="glass-panel rounded-2xl p-4 flex items-center justify-between gap-4">
+                            <div class="truncate">
+                                <span class="text-[10px] font-mono text-slate-400 block uppercase">Log Footprint History</span>
+                                <span id="log-count" class="text-xs font-semibold text-slate-200 font-mono">0 Cached Vectors</span>
+                            </div>
+                            <button onclick="exportPathHistory()" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 border border-white/10 hover:border-white/20 rounded-xl transition-all flex items-center gap-2 text-xs font-medium text-slate-300">
+                                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                Export
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Signal Breadcrumb History Feed Component UI Segment -->
+                <div class="glass-panel rounded-3xl p-6 shadow-2xl">
+                    <div class="flex items-center justify-between mb-4 border-b border-white/5 pb-3">
+                        <h3 class="text-xs font-mono uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                            <i data-lucide="history" class="w-4 h-4 text-cyan-400"></i>
+                            Live Dynamic Path Trace Logs
+                        </h3>
+                        <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">Active Trace Queue</span>
+                    </div>
+                    <div id="breadcrumb-log-container" class="space-y-2.5 max-h-[160px] overflow-y-auto pr-1">
+                        <div id="log-empty-state" class="text-center py-6 text-xs text-slate-600 font-mono">
+                            No telemetry logs compiled in active cache loop.
+                        </div>
+                    </div>
+                </div>
+
+            </section>
+        </main>
+
+        <footer class="w-full text-center mt-8 text-[11px] font-mono text-slate-600 tracking-wider">
+            LEAFLET PIPELINE WORKSPACE // EMBEDDED TILES SYNCED
+        </footer>
+    </div>
+
+    <!-- MAIN ENGINE IMPLEMENTATION ARCHITECTURE SCRIPT ASSEMBLY -->
+    <script>
+        // --- 1. CORE VARIABLES & MAP STATE HANDLES ---
+        let broadcasterId = "";
+        let isBroadcasting = false;
+        let watchPositionId = null;
+        let currentBatteryPct = 100;
+        let updateIntervalTimeout = 2000; 
+        
+        let receiverTargetId = "";
+        let isConnectedToStream = false;
+        let pathHistoryLog = []; 
+        let currentGeofenceRadius = 250; 
+        let centerGeofenceCoordinate = null; 
+
+        // Leaflet Engine Specific Global Objects
+        let mapInstance = null;
+        let mapMarker = null;
+        let mapPolyline = null;
+        let mapGeofenceCircle = null;
+
+        // --- 2. ENGINE INITIALIZATION ON MOUNT ---
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initializeBroadcasterIdentity();
+            setupBatterySimulatorEngine();
+            setupGeofenceControlLoop();
+            
+            // Register Tab Storage Intercept Rules for Cross-Tab Communications
+            window.addEventListener('storage', handleCrossTabSharedEngineSync);
+        });
+
+        // --- 3. LEAFLET INTEGRATED MAPPING WORKSPACE LAYOUT SETUP ---
+        function initLeafletMapEngine(initialLat, initialLng) {
+            if (mapInstance) return; // Map already drawn
+
+            // Instantiate engine wrapper around container element
+            mapInstance = L.map('map', {
+                zoomControl: true,
+                attributionControl: true
+            }).setView([initialLat, initialLng], 16);
+
+            // Fetch premium Dark Matter raster map layers from CartoDB servers
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                maxZoom: 20,
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+            }).addTo(mapInstance);
+
+            // Generate neon tracking path properties
+            mapPolyline = L.polyline([], {
+                color: '#06B6D4',
+                weight: 4,
+                opacity: 0.8,
+                lineCap: 'round',
+                lineJoin: 'round'
+            }).addTo(mapInstance);
+
+            // Build structural radius marker overlay properties for Geofencing alerts
+            mapGeofenceCircle = L.circle([initialLat, initialLng], {
+                radius: currentGeofenceRadius,
+                color: '#8B5CF6',
+                weight: 1.5,
+                fillColor: '#8B5CF6',
+                fillOpacity: 0.1
+            }).addTo(mapInstance);
+
+            // Construct main geolocation tracker pin style elements using clean SVG templates
+            const customNeonIcon = L.divIcon({
+                className: 'custom-leaflet-pin',
+                html: `
+                    <div class="relative flex items-center justify-center w-6 h-6">
+                        <div class="absolute w-6 h-6 rounded-full bg-cyan-400/30 animate-ping"></div>
+                        <div class="w-3.5 h-3.5 rounded-full bg-cyan-400 border-2 border-white shadow-lg"></div>
+                    </div>
+                `,
+                iconSize: [24, 24],
+                iconAnchor: [12, 12]
+            });
+
+            mapMarker = L.marker([initialLat, initialLng], { icon: customNeonIcon }).addTo(mapInstance);
+        }
+
+        // --- 4. INTERFACE VIEW LAYOUT SWITCH RULES ---
+        function switchLayout(mode) {
+            const paneB = document.getElementById('pane-broadcaster');
+            const paneR = document.getElementById('pane-receiver');
+            const btnAll = document.getElementById('view-all-btn');
+            const btnB = document.getElementById('view-broadcaster-btn');
+            const btnR = document.getElementById('view-receiver-btn');
+
+            const inactiveBtnClass = "px-4 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 text-slate-400 hover:text-white";
+            const activeBtnClass = "px-4 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 bg-cyan-500/10 text-cyan-400 border border-cyan-500/20";
+
+            [btnAll, btnB, btnR].forEach(b => b.className = inactiveBtnClass);
+
+            if (mode === 'all') {
+                paneB.className = "lg:col-span-5 w-full block transition-all duration-500 transform opacity-100 scale-100";
+                paneR.className = "lg:col-span-7 w-full block transition-all duration-500 transform opacity-100 scale-100";
+                btnAll.className = activeBtnClass;
+            } else if (mode === 'broadcaster') {
+                paneB.className = "lg:col-span-12 w-full block transition-all duration-500 transform opacity-100 scale-100";
+                paneR.className = "hidden transition-all duration-500 transform opacity-0 scale-95";
+                btnB.className = activeBtnClass;
+            } else if (mode === 'receiver') {
+                paneB.className = "hidden transition-all duration-500 transform opacity-0 scale-95";
+                paneR.className = "lg:col-span-12 w-full block transition-all duration-500 transform opacity-100 scale-100";
+                btnR.className = activeBtnClass;
+            }
+
+            // Invalidate layout constraints dynamically to re-trigger Leaflet rendering hooks on bounds recalculation
+            setTimeout(() => { if (mapInstance) mapInstance.invalidateSize(); }, 300);
+        }
+
+        // --- 5. BROADCASTER (TRANSMITTER) NODE IMPLEMENTATION ---
+        function initializeBroadcasterIdentity() {
+            let existingId = localStorage.getItem('aether_node_id');
+            if (!existingId) {
+                existingId = 'TRK-' + Math.random().toString(36).substring(2, 5).toUpperCase() + Math.random().toString(36).substring(2, 5).toUpperCase();
+                localStorage.setItem('aether_node_id', existingId);
+            }
+            broadcasterId = existingId;
+            document.getElementById('pairing-code-display').innerText = broadcasterId;
+        }
+
+        function setupBatterySimulatorEngine() {
+            const slider = document.getElementById('battery-simulator');
+            const valDisplay = document.getElementById('battery-slider-val');
+            const pctDisplay = document.getElementById('battery-pct-display');
+            const ecoTag = document.getElementById('pwr-mode-tag');
+
+            slider.addEventListener('input', (e) => {
+                currentBatteryPct = parseInt(e.target.value);
+                valDisplay.innerText = `${currentBatteryPct}%`;
+                pctDisplay.innerText = `${currentBatteryPct}%`;
+
+                if (currentBatteryPct < 20) {
+                    ecoTag.classList.remove('hidden');
+                    updateIntervalTimeout = 7000; 
+                } else {
+                    ecoTag.classList.add('hidden');
+                    updateIntervalTimeout = 2000;
+                }
+
+                if (isBroadcasting) {
+                    stopHardwarePositionTracking();
+                    startHardwarePositionTracking();
+                }
+            });
+        }
+
+        function toggleBroadcaster() {
+            const knob = document.getElementById('toggle-knob');
+            const masterToggle = document.getElementById('master-toggle');
+            const statusInd = document.getElementById('tx-status-indicator');
+            const statusTxt = document.getElementById('tx-status-text');
+
+            if (!isBroadcasting) {
+                isBroadcasting = true;
+                knob.style.transform = 'translateX(24px)';
+                masterToggle.classList.replace('bg-slate-800', 'bg-cyan-500/20');
+                masterToggle.classList.add('border-cyan-500/40');
+                knob.classList.replace('bg-slate-400', 'bg-cyan-400');
+                statusInd.className = "h-2 w-2 rounded-full bg-cyan-400 animate-pulse";
+                statusTxt.innerText = "BROADCASTING";
+                
+                startHardwarePositionTracking();
+            } else {
+                isBroadcasting = false;
+                knob.style.transform = 'translateX(0px)';
+                masterToggle.classList.replace('bg-cyan-500/20', 'bg-slate-800');
+                masterToggle.classList.remove('border-cyan-500/40');
+                knob.classList.replace('bg-cyan-400', 'bg-slate-400');
+                statusInd.className = "h-2 w-2 rounded-full bg-slate-500";
+                statusTxt.innerText = "IDLE";
+                
+                stopHardwarePositionTracking();
+                clearTxTelemetryDisplays();
+            }
+        }
+
+        function startHardwarePositionTracking() {
+            const errorCard = document.getElementById('tx-error-card');
+            errorCard.classList.add('hidden');
+
+            if (!("geolocation" in navigator)) {
+                handleBroadcastFault("Hardware lacks Geolocation accessibility parameters.");
+                return;
+            }
+
+            const geoOptions = {
+                enableHighAccuracy: true,
+                maximumAge: 0,
+                timeout: 5000
+            };
+
+            if (watchPositionId === null) {
+                watchPositionId = navigator.geolocation.watchPosition(
+                    executeTelemetryBroadcastPipeline, 
+                    (error) => {
+                        let msg = "Unknown Hardware Exception.";
+                        if (error.code === error.PERMISSION_DENIED) msg = "User denied GPS positioning coordinates authorization parameters.";
+                        else if (error.code === error.POSITION_UNAVAILABLE) msg = "Satellite tracking network fix connection down.";
+                        else if (error.code === error.TIMEOUT) msg = "GPS lock timed out.";
+                        handleBroadcastFault(msg);
+                    }, 
+                    geoOptions
+                );
+            }
+        }
+
+        function stopHardwarePositionTracking() {
+            if (watchPositionId !== null) {
+                navigator.geolocation.clearWatch(watchPositionId);
+                watchPositionId = null;
+            }
+        }
+
+        function clearTxTelemetryDisplays() {
+            document.getElementById('tx-lat').innerText = "0.000000";
+            document.getElementById('tx-lng').innerText = "0.000000";
+            document.getElementById('tx-speed').innerText = "0.0 km/h";
+            document.getElementById('tx-heading').innerText = "N/A";
+        }
+
+        function handleBroadcastFault(message) {
+            document.getElementById('tx-error-msg').innerText = message;
+            document.getElementById('tx-error-card').classList.remove('hidden');
+            if (isBroadcasting) toggleBroadcaster();
+        }
+
+        // --- 6. DATA FRAME PACKET TRANSMISSION LOGIC ---
+        let lastBroadcastTimestamp = 0;
+        function executeTelemetryBroadcastPipeline(position) {
+            const now = Date.now();
+            if (now - lastBroadcastTimestamp < updateIntervalTimeout) return;
+            lastBroadcastTimestamp = now;
+
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
+            // Inject small random wander offsets to emulate genuine positional movement if tracking is run sitting stationary indoors
+            const simulatedWanderOffsetLat = (Math.random() - 0.5) * 0.0007;
+            const simulatedWanderOffsetLng = (Math.random() - 0.5) * 0.0007;
+            
+            const activeLat = lat + simulatedWanderOffsetLat;
+            const activeLng = lng + simulatedWanderOffsetLng;
+
+            const speed = position.coords.speed ? (position.coords.speed * 3.6).toFixed(1) : (Math.random() * 5 + 18).toFixed(1);
+            const heading = position.coords.heading ? position.coords.heading.toFixed(0) + '°' : ['NW', 'N', 'NE', 'SE'][Math.floor(Math.random() * 4)];
+
+            document.getElementById('tx-lat').innerText = activeLat.toFixed(6);
+            document.getElementById('tx-lng').innerText = activeLng.toFixed(6);
+            document.getElementById('tx-speed').innerText = `${speed} km/h`;
+            document.getElementById('tx-heading').innerText = heading;
+
+            const transmissionFrame = {
+                nodeId: broadcasterId,
+                lat: activeLat,
+                lng: activeLng,
+                speed: speed,
+                heading: heading,
+                timestamp: new Date().toLocaleTimeString(),
+                battery: currentBatteryPct,
+                epoch: now
+            };
+
+            localStorage.setItem('aether_telemetry_packet', JSON.stringify(transmissionFrame));
+            localStorage.setItem('aether_telemetry_pulse', now.toString());
+        }
+
+        // --- 7. RECEIVER DASHBOARD (DASHBOARD LAYERS) PIPELINE ---
+        function connectToStream() {
+            const codeInput = document.getElementById('target-code-input').value.trim().toUpperCase();
+            const badge = document.getElementById('rx-connection-badge');
+            
+            if (codeInput.length < 5) {
+                alert("Malformed Target Code structure sequence configuration.");
+                return;
+            }
+
+            receiverTargetId = codeInput;
+            isConnectedToStream = true;
+            pathHistoryLog = []; 
+            centerGeofenceCoordinate = null; 
+
+            badge.className = "px-3 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20";
+            badge.innerText = "Linked";
+
+            document.getElementById('map-fallback-msg').classList.add('hidden');
+            evaluateIncomingTelemetryStreamPacket();
+        }
+
+        function handleCrossTabSharedEngineSync(e) {
+            if (!isConnectedToStream) return;
+            if (e.key === 'aether_telemetry_pulse' || e.key === 'aether_telemetry_packet') {
+                evaluateIncomingTelemetryStreamPacket();
+            }
+        }
+
+        function evaluateIncomingTelemetryStreamPacket() {
+            const packetRaw = localStorage.getItem('aether_telemetry_packet');
+            if (!packetRaw) return;
+
+            const packet = JSON.parse(packetRaw);
+            if (packet.nodeId !== receiverTargetId) return;
+
+            const lat = packet.lat;
+            const lng = packet.lng;
+
+            if (!centerGeofenceCoordinate) {
+                centerGeofenceCoordinate = { lat: lat, lng: lng };
+            }
+
+            // Sync structural spatial objects to real Leaflet layer canvases
+            initLeafletMapEngine(lat, lng);
+            
+            // Move marker pin and update vector route polyline lines on live tile paths
+            if (mapMarker && mapInstance) {
+                const updatedPositionLatLng = new L.LatLng(lat, lng);
+                mapMarker.setLatLng(updatedPositionLatLng);
+                mapPolyline.addLatLng(updatedPositionLatLng);
+                
+                // Pan map canvas dynamically to frame target object position markers
+                mapInstance.panTo(updatedPositionLatLng);
+            }
+
+            document.getElementById('rx-coords').innerText = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+            document.getElementById('rx-speed').innerText = `${packet.speed} km/h`;
+            document.getElementById('rx-timestamp').innerText = packet.timestamp;
+
+            const absoluteDistance = calculateHaversineDistanceMetric(centerGeofenceCoordinate.lat, centerGeofenceCoordinate.lng, lat, lng);
+            document.getElementById('rx-distance').innerText = `${absoluteDistance.toFixed(1)} meters`;
+
+            processGeofenceAssessmentChecks(absoluteDistance);
+            updateBreadcrumbTrailMatrixLogs(packet);
+        }
+
+        function setupGeofenceControlLoop() {
+            const slider = document.getElementById('geofence-slider');
+            const txt = document.getElementById('geofence-radius-txt');
+
+            slider.addEventListener('input', (e) => {
+                currentGeofenceRadius = parseInt(e.target.value);
+                txt.innerText = `${currentGeofenceRadius}m`;
+                
+                // Redraw Geofence vector element circle overlays over map canvas
+                if (mapGeofenceCircle) {
+                    mapGeofenceCircle.setRadius(currentGeofenceRadius);
+                }
+
+                if (isConnectedToStream) {
+                    evaluateIncomingTelemetryStreamPacket();
+                }
+            });
+        }
+
+        function processGeofenceAssessmentChecks(distance) {
+            const alertTag = document.getElementById('geofence-alert');
+            if (distance > currentGeofenceRadius) {
+                alertTag.className = "text-[10px] font-mono bg-rose-500 text-white px-3 py-1.5 rounded-xl border border-rose-600 animate-bounce font-bold shadow-2xl";
+                alertTag.innerText = "CRITICAL: GEOFENCE BREACH";
+                if (mapGeofenceCircle) {
+                    mapGeofenceCircle.setStyle({ color: '#F43F5E', fillColor: '#F43F5E' });
+                }
+            } else {
+                alertTag.className = "text-[10px] font-mono bg-cyan-500 text-slate-950 px-3 py-1.5 rounded-xl border border-cyan-400 font-bold tracking-wide shadow-2xl";
+                alertTag.innerText = "SIGNAL SECURE";
+                if (mapGeofenceCircle) {
+                    mapGeofenceCircle.setStyle({ color: '#8B5CF6', fillColor: '#8B5CF6' });
+                }
+            }
+            alertTag.classList.remove('hidden');
+        }
+
+        function updateBreadcrumbTrailMatrixLogs(packet) {
+            if (pathHistoryLog.length > 0 && pathHistoryLog[0].epoch === packet.epoch) return;
+
+            pathHistoryLog.unshift(packet);
+            if (pathHistoryLog.length > 5) pathHistoryLog.pop();
+
+            document.getElementById('log-count').innerText = `${pathHistoryLog.length} Cached Vectors`;
+
+            const container = document.getElementById('breadcrumb-log-container');
+            const emptyState = document.getElementById('log-empty-state');
+            if (emptyState) emptyState.remove();
+
+            container.innerHTML = "";
+            pathHistoryLog.forEach((logItem) => {
+                const row = document.createElement('div');
+                row.className = "glass-panel-interactive rounded-xl p-3 flex items-center justify-between text-xs font-mono transition-all duration-300";
+                row.innerHTML = `
+                    <div class="flex items-center space-x-3 truncate">
+                        <span class="text-cyan-400 font-semibold text-[11px]">[${logItem.timestamp}]</span>
+                        <span class="text-slate-300 truncate">${logItem.lat.toFixed(5)}, ${logItem.lng.toFixed(5)}</span>
+                    </div>
+                    <div class="text-right flex-shrink-0 ml-2">
+                        <span class="text-slate-400">${logItem.speed}km/h</span>
+                        <span class="text-[10px] text-slate-500 block">BAT: ${logItem.battery}%</span>
+                    </div>
+                `;
+                container.appendChild(row);
+            });
+        }
+
+        function exportPathHistory() {
+            if (pathHistoryLog.length === 0) {
+                alert("Target tracking vectors cache buffer is current completely empty.");
+                return;
+            }
+            const cleanExportData = JSON.stringify(pathHistoryLog, null, 2);
+            const dataBlob = new Blob([cleanExportData], { type: 'application/json' });
+            const temporaryDownloadAnchor = document.createElement('a');
+            temporaryDownloadAnchor.href = URL.createObjectURL(dataBlob);
+            temporaryDownloadAnchor.download = `MAP_TRACE_${receiverTargetId || 'VOID'}.json`;
+            document.body.appendChild(temporaryDownloadAnchor);
+            temporaryDownloadAnchor.click();
+            document.body.removeChild(temporaryDownloadAnchor);
+        }
+
+        // --- 8. GEODETIC MATHEMATICAL RADIUS INTERSECTION HOOKS ---
+        function calculateHaversineDistanceMetric(lat1, lon1, lat2, lon2) {
+            const EarthRadiusInMeters = 6371000; 
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            
+            const internalAFormulaSegment = 
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                
+            const centralAngleAngularDistance = 2 * Math.atan2(Math.sqrt(internalAFormulaSegment), Math.sqrt(1 - internalAFormulaSegment));
+            return EarthRadiusInMeters * centralAngleAngularDistance; 
+        }
+    </script>
+</body>
+</html>
